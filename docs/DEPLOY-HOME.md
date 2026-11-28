@@ -5,6 +5,10 @@
 Home-lab pattern matches WDMBG: app stack on `docker.lan`, host-native agent on OpenWrt `gw0`,
 front door via Nginx Proxy Manager on `speedify.lan` (http, no SSL).
 
+Live docker.lan deployment: private ops repo [`mkronvold/docker202`](https://github.com/mkronvold/docker202),
+stack `docker202-speedify-status` ([notes](https://github.com/mkronvold/docker202/blob/main/apps/speedify-status/NOTES.md)).
+It is the source of truth for the deployed compose file, host env paths, NPM routes and image updates.
+
 ## Targets
 
 | Role                     | Host                         | Access                |
@@ -14,20 +18,19 @@ front door via Nginx Proxy Manager on `speedify.lan` (http, no SSL).
 
 Leave the existing **`speedify_exporter` :9961** alone.
 
-## App directory on docker.lan
+## docker.lan deployment (Komodo)
 
-```text
-~/src/speedify-status
-```
+docker.lan runs the app stack as Komodo stack `docker202-speedify-status` (compose project
+`speedify-status`), managed from `mkronvold/docker202` by the Komodo Core on RN1.
 
-Suggested layout after checkout:
+- Deployed compose file: `apps/speedify-status/compose.yaml` in `mkronvold/docker202`, not `deploy/compose/compose.prod.yml` here.
+- Secrets stay on the host: `~/src/speedify-status/deploy/env/api.env` (mode 600).
+- Image updates: Komodo `auto_update` on `:main` about every 30 minutes.
+- Deploy, roll back and troubleshoot through Komodo:
+  [`docs/komodo.md`](https://github.com/mkronvold/docker202/blob/main/docs/komodo.md).
+  Do not run `up.sh`, `down.sh` or `autoupdate.sh` against the live `speedify-status` project.
 
-```text
-~/src/speedify-status/
-  deploy/compose/   # compose.prod.yml, images.env, up.sh, down.sh, autoupdate.sh
-  deploy/env/       # api.env (from example)
-  deploy/gw0/       # agent install for OpenWrt
-```
+The gw0 agent is not managed by Komodo; install it as below.
 
 ## Networking (locked)
 
@@ -42,6 +45,10 @@ Suggested layout after checkout:
 - No public DNS, no Let's Encrypt, no host port publishes.
 
 ## LAN DNS and NPM
+
+> Live docker.lan routes are tracked in docker202
+> [`docs/nginx-proxy-manager.md`](https://github.com/mkronvold/docker202/blob/main/docs/nginx-proxy-manager.md)
+> (`speedify.lan`, plus LAN-only `speedify.kronvold.org`).
 
 | Item            | Value                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -70,13 +77,15 @@ GHCR images (on `main`):
 - `ghcr.io/mkronvold/speedify-status-api:main`
 - `ghcr.io/mkronvold/speedify-status-web:main`
 
-## Bring-up (docker.lan)
+## Manual bring-up (hosts without Komodo)
+
+docker.lan is Komodo-managed (see above). Use this only for a fresh or non-Komodo host.
 
 ```bash
-ssh user@docker.lan
+ssh user@<host>
 mkdir -p ~/src && cd ~/src
 # Prefer git when the host has remote auth; otherwise rsync/scp tree from a build machine:
-#   rsync -a --delete ./ user@docker.lan:~/src/speedify-status/
+#   rsync -a --delete ./ user@<host>:~/src/speedify-status/
 git clone https://github.com/mkronvold/speedify-status.git speedify-status   # or: git pull
 cd ~/src/speedify-status
 
@@ -94,7 +103,7 @@ chmod +x up.sh down.sh autoupdate.sh
 docker compose -f compose.prod.yml --env-file images.env ps
 ```
 
-Optional auto-refresh (pull when `:main` moves):
+Optional auto-refresh on a non-Komodo host (docker.lan uses Komodo `auto_update` instead):
 
 ```bash
 cd ~/src/speedify-status/deploy/compose
